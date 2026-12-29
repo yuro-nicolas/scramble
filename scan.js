@@ -119,7 +119,7 @@ const Scan = (() => {
   const pickStep = i => {
     active = i; const x = plan.steps[i]; [...$('steps').querySelectorAll('button')].forEach((b, k) => k === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
     App.title(x.title, i ? x.note : `Hold it with ${NAME[plan.hold.state[31]]} at the bottom and ${NAME[plan.hold.state[22]]} in front.`);
-    Player.load({ start: x.from, moves: x.moves, auto: true, loop: true, kind: x.stage }); $('answer').textContent = '';
+    Player.load({ start: x.from, moves: x.moves, kind: x.stage }); $('answer').textContent = '';
   };
   $('steps').onclick = e => { const b = e.target.closest('[data-step]'); if (b) pickStep(+b.dataset.step); };
 

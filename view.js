@@ -140,14 +140,14 @@ const View = (canvas => {
   return {
     set(s) { finish(); st.state = s.slice(); paint(); },
     move(m, ms = 300) { finish(); return run(m, ms); },
-    get state() { return st.state; }, aim, finish, hold, get dragging() { return !!drag; }
+    get state() { return st.state; }, aim, finish, hold
   };
 })(document.getElementById('cube'));
 
 /* Player: a start position and a list of moves, with a place in that list. */
 const Player = (() => {
   const $ = id => document.getElementById(id);
-  const p = { start: View.state, moves: [], at: 0, playing: 0, hidden: false, loop: false, wait: 0 };
+  const p = { start: View.state, moves: [], at: 0, playing: 0, hidden: false };
   let shown = null;
   const speed = () => 1050 - +$('speed').value;
   const draw = () => {
@@ -156,14 +156,13 @@ const Player = (() => {
     if (key !== shown) { shown = key; $('tokens').innerHTML = p.hidden ? '<span class="quiet">Algorithm hidden</span>' : p.moves.map((m, i) => `<button type="button" data-i="${i}" aria-label="Go to move ${i + 1}, ${m}">${m}</button>`).join(''); }
     [...$('tokens').querySelectorAll('[data-i]')].forEach((b, i) => b.className = i < p.at ? 'past' : i === p.at ? 'now' : '');
     $('player').hidden = !p.moves.length;
-    $('play').textContent = p.wait ? `Starts in ${p.wait}` : p.playing ? 'Pause' : p.at >= p.moves.length ? 'Replay' : 'Play';
+    $('play').textContent = p.playing ? 'Pause' : p.at >= p.moves.length ? 'Replay' : 'Play';
     $('back').disabled = $('first').disabled = p.at === 0; $('next').disabled = p.at >= p.moves.length;
     const now = $('tokens').querySelector('.now') || $('tokens').lastElementChild;
     if (now) $('tokens').scrollTo({ left: now.offsetLeft - $('tokens').clientWidth / 2 + now.offsetWidth / 2, behavior: 'smooth' });
     p.onmove?.(p);
   };
-  let clock;
-  const stop = () => { p.playing = 0; p.wait = 0; clearInterval(clock); };
+  const stop = () => { p.playing = 0; };
   const go = i => { stop(); p.at = i; View.set(Cube.apply(p.start, p.moves.slice(0, i))); draw(); };
   const step = d => {
     stop();
@@ -176,24 +175,14 @@ const Player = (() => {
     if (p.at >= p.moves.length) { View.set(p.start); p.at = 0; }
     const run = p.playing = Math.random() || 1; draw();
     const rest = ms => new Promise(r => setTimeout(r, ms));
-    while (p.playing === run) {
-      while (p.playing === run && p.at < p.moves.length) { const m = p.moves[p.at++]; draw(); await View.move(m, speed() * .92); await rest(speed() * .08); }
-      if (p.playing !== run || !p.loop) break;
-      await rest(1600); if (p.playing !== run) break; // show the result, then start over
-      const c = $('cube').style; c.opacity = 0; await rest(260); // fade over the jump back
-      if (p.playing === run) { p.at = 0; View.set(p.start); draw(); }
-      c.opacity = ''; await rest(2500);
-    }
+    while (p.playing === run && p.at < p.moves.length) { const m = p.moves[p.at++]; draw(); await View.move(m, speed() * .92); await rest(speed() * .08); }
     if (p.playing === run) { stop(); draw(); }
   };
-  const load = ({ start, moves, at = 0, auto = false, loop = false, hidden = false, kind = null }) => {
-    stop(); Object.assign(p, { start, moves, at, hidden, loop });
+  const load = ({ start, moves, at = 0, auto = false, hidden = false, kind = null }) => {
+    stop(); Object.assign(p, { start, moves, at, hidden });
     if (kind !== null) View.aim(moves, kind);
     View.set(Cube.apply(start, moves.slice(0, at)));
-    if (auto && !loop) play(); // moves the person typed or asked for
-    else if (auto && !matchMedia('(prefers-reduced-motion: reduce)').matches) { // hold still on the case first, so it can be read
-      p.wait = 3; clock = setInterval(() => { if (View.dragging) return; if (--p.wait > 0) draw(); else play(); }, 1000);
-    }
+    if (auto) play(); // moves the person typed or asked for; an algorithm waits for the Play button
     draw();
   };
   $('tokens').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) go(+b.dataset.i + 1); });
