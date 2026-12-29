@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CFOP cube trainer</title>
+<meta name="claude:search" content="A Rubik's cube trainer for the 3x3 CFOP method. Pick any F2L, OLL or PLL algorithm and watch a 3D cube play it, try moves such as R, R' and U on a move pad, time solves with random scrambles, averages, +2 and DNF, or scan a real cube with a camera to find its case and get a step-by-step solve. Pink stage with a large 3D cube beside a panel of case diagrams. Also: speedcubing app, cube timer, cube solver.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>CFOP trainer</h1>
+  <nav aria-label="Sections">
+    <a href="#learn">Learn</a><a href="#moves">Moves</a><a href="#timer">Timer</a><a href="#scan">Scan</a>
+  </nav>
+  <claude-share></claude-share>
+</header>
+<main>
+  <section id="stage" aria-label="Cube">
+    <div id="caption"><h2 id="title">Cube</h2><p id="hint"></p></div>
+    <canvas id="cube" aria-label="3D cube. Drag to look around it."></canvas>
+    <p id="no3d" hidden>This browser can't draw the 3D cube. The diagrams, timer and solver still work.</p>
+    <div id="player">
+      <div id="tokens"></div>
+      <div id="controls">
+        <button type="button" id="first" aria-label="Back to the start">Start</button>
+        <button type="button" id="back" aria-label="One move back">Back</button>
+        <button type="button" id="play" class="main">Play</button>
+        <button type="button" id="next" aria-label="One move forward">Next</button>
+        <label id="speedbox">Speed <input type="range" id="speed" min="100" max="900" step="50" value="500"></label>
+      </div>
+    </div>
+  </section>
+  <div id="panel">
+    <section id="learn" class="view">
+      <div class="seg" id="sets" role="group" aria-label="Algorithm set"></div>
+      <div id="setintro"></div>
+      <div id="cases"></div>
+    </section>
+
+    <section id="moves" class="view" hidden>
+      <p>Press a move and watch the cube. A letter turns that side clockwise, as if you were looking straight at it. <b>R'</b> (say “R prime”) turns it the other way, and <b>R2</b> turns it twice.</p>
+      <div id="pad"></div>
+      <p id="said" role="status"></p>
+      <form id="typed"><label for="movetext">Type your own moves</label><div class="row"><input id="movetext" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="R U R' U'"><button class="main">Play moves</button></div><p id="typeerr" class="err" role="alert"></p></form>
+      <div class="row"><button type="button" id="undo">Undo</button><button type="button" id="solved">Reset cube</button><button type="button" id="mix">Scramble</button></div>
+      <p class="quiet keys">On a keyboard, press R, L, U, D, F, B, M, E, S, X, Y or Z. Hold Shift for the prime move.</p>
+    </section>
+
+    <section id="timer" class="view" hidden>
+      <div id="scramblebox"><p id="scramble"></p><div class="row"><button type="button" id="newscramble">New scramble</button><button type="button" id="walk">Show me how to solve it</button></div></div>
+      <button type="button" id="clock"><span id="time">0.00</span><small id="clockhint">Hold Space, or hold here, then let go to start</small></button>
+      <div id="lastfix" class="seg" role="group" aria-label="Last solve" hidden></div>
+      <div id="stats"></div>
+      <div class="row tools"><label>Session <select id="session"></select></label><button type="button" id="addsession">New session</button><label class="check"><input type="checkbox" id="inspect"> 15 s inspection</label></div>
+      <div class="row"><h3 id="count">Solves</h3><button type="button" id="copytimes">Copy times</button></div>
+      <ol id="solves"></ol>
+    </section>
+
+    <section id="scan" class="view" hidden>
+      <div id="scanstart">
+        <h3>Show it your cube</h3>
+        <p>Scan all six sides. It finds where you are in CFOP: a scrambled cube gets a full solve, and a cube that is partly done gets its exact F2L, OLL or PLL case with the algorithm.</p>
+        <div class="row"><button type="button" id="cam" class="main">Use this camera</button><button type="button" id="photo">Take or choose photos</button><button type="button" id="paint">Enter colours by hand</button></div>
+        <p id="camerr" class="err" role="alert"></p>
+        <p id="sync" hidden>When you finish a scan here, the cube also opens on your computer if this page is open there with the same Claude account.</p>
+        <div id="phone"><div id="qr"></div><div><h3>Use your phone</h3><p id="phonetext">Scan this code with your phone and sign in to the same Claude account. Scan the cube there, and it appears here on its own.</p><p><a id="link" target="_blank" rel="noopener"></a></p><button type="button" id="copylink">Copy link</button></div></div>
+      </div>
+      <div id="capture" hidden>
+        <h3 id="want"></h3><p id="how"></p>
+        <div id="finder"><canvas id="eye" width="480" height="480"></canvas><div id="grid"></div></div>
+        <label id="zoombox" hidden>Zoom <input type="range" id="zoom" min="1" max="4" step=".02" value="1"></label>
+        <p id="eyehint" role="status"></p>
+        <div class="row"><button type="button" id="snap" class="main">Capture side</button><button type="button" id="pick" hidden>Choose photo</button><button type="button" id="skipd" hidden>Bottom is all white, skip it</button><button type="button" id="flip" hidden>Switch camera</button><button type="button" id="quit">Cancel</button></div>
+        <div id="strip"></div>
+        <input type="file" id="file" accept="image/*" capture="environment" hidden>
+      </div>
+      <div id="review" hidden>
+        <h3>Check the colours</h3><p id="verdict" role="status"></p>
+        <div id="net"></div>
+        <div id="palette" role="group" aria-label="Colour to paint with"></div>
+        <div class="row"><button type="button" id="accept" class="main">Find my case</button><button type="button" id="askphotos" hidden>Let Claude read the photos</button><button type="button" id="again">Start over</button></div>
+      </div>
+      <div id="guide" hidden>
+        <h3 id="found"></h3><p id="foundtext"></p>
+        <ol id="steps"></ol>
+        <form id="ask" hidden><label for="question">Ask Claude about this step</label><div class="row"><input id="question" type="text" autocomplete="off" placeholder="Why does this pair go in first?"><button class="main">Ask</button></div><p id="answer" role="status"></p></form>
+        <div class="row"><button type="button" id="rescan">Scan another cube</button><button type="button" id="editcube">Fix the colours</button></div>
+      </div>
+    </section>
+  </div>
+</main>
+<div id="run" hidden><span id="runtime">0.0</span></div>
+<div id="toast" role="status" hidden></div>
+<script src="cube.js"></script><script src="algs.js"></script><script src="solver.js"></script><script src="read.js"></script>
+<script src="three.min.js"></script>
+<script src="view.js"></script><script src="cases.js"></script><script src="link.js"></script><script src="store.js"></script>
+<script src="learn.js"></script><script src="timer.js"></script><script src="scan.js"></script><script src="app.js"></script>
+</body>
+</html>
