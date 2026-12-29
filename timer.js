@@ -62,35 +62,38 @@ const Timer = (() => {
     raf = requestAnimationFrame(frame);
   };
   const cancel = () => { clearTimeout(hold); cancelAnimationFrame(raf); phase = 'idle'; insp = 0; $('run').hidden = true; cls(); draw(); };
-  const down = () => {
+  /* `at` is when the key or finger moved, so a busy page can't shift a time or miss a hold */
+  let held = 0;
+  const down = at => {
     if (phase === 'run') { // stop on press, like a stackmat
-      const t = Math.floor((performance.now() - t0) / 10) * 10; cancelAnimationFrame(raf); phase = 'stopped'; insp = 0; $('run').hidden = true;
+      const t = Math.floor((at - t0) / 10) * 10; cancelAnimationFrame(raf); phase = 'stopped'; insp = 0; $('run').hidden = true;
       const p = insPen; add(t, p); draw(); $('time').textContent = text({ t, p }); setScramble(Cube.scramble()); return;
     }
     if (phase !== 'idle' && phase !== 'inspect') return;
     if ($('inspect').checked && !insp) { phase = 'preinspect'; cls('ready'); return; }
-    phase = 'arming'; cls('arming'); if (!insp) $('time').textContent = '0.00';
+    phase = 'arming'; held = at; cls('arming'); if (!insp) $('time').textContent = '0.00';
     hold = setTimeout(() => { phase = 'ready'; cls('ready'); }, 300);
   };
-  const up = () => {
+  const up = at => {
     clearTimeout(hold);
+    if (phase === 'arming' && at - held >= 300) phase = 'ready';
     if (phase === 'stopped') { phase = 'idle'; return; }
-    if (phase === 'preinspect') { phase = 'inspect'; insp = performance.now(); cls(); $('run').hidden = false; frame(); return; }
+    if (phase === 'preinspect') { phase = 'inspect'; insp = at; cls(); $('run').hidden = false; frame(); return; }
     if (phase === 'arming') { phase = insp ? 'inspect' : 'idle'; cls(); if (!insp) draw(); return; }
     if (phase === 'ready') {
-      const s = insp ? (performance.now() - insp) / 1000 : 0; insPen = s >= 17 ? -1 : s >= 15 ? 2 : 0;
-      cancelAnimationFrame(raf); insp = 0; phase = 'run'; t0 = performance.now(); cls(); $('run').hidden = false; frame();
+      const s = insp ? (at - insp) / 1000 : 0; insPen = s >= 17 ? -1 : s >= 15 ? 2 : 0;
+      cancelAnimationFrame(raf); insp = 0; phase = 'run'; t0 = at; cls(); $('run').hidden = false; frame();
     }
   };
   for (const el of [$('clock'), $('run')]) {
-    el.addEventListener('pointerdown', e => { e.preventDefault(); if (e.button) return; try { el.setPointerCapture(e.pointerId); } catch { /* gone */ } down(); });
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', () => phase === 'run' || cancel()); el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('pointerdown', e => { e.preventDefault(); if (e.button) return; try { el.setPointerCapture(e.pointerId); } catch { /* gone */ } down(e.timeStamp); });
+    el.addEventListener('pointerup', e => up(e.timeStamp)); el.addEventListener('pointercancel', () => phase === 'run' || cancel()); el.addEventListener('contextmenu', e => e.preventDefault());
   }
   const key = (e, isDown) => {
-    if (phase === 'run' && isDown) { e.preventDefault(); if (!e.repeat) down(); return true; }
+    if (phase === 'run' && isDown) { e.preventDefault(); if (!e.repeat) down(e.timeStamp); return true; }
     if (e.key === 'Escape' && isDown && phase !== 'idle') { cancel(); return true; }
     if (e.code !== 'Space') { if (!isDown && phase === 'stopped') phase = 'idle'; return false; }
-    e.preventDefault(); if (isDown) { if (!e.repeat) down(); } else up(); return true;
+    e.preventDefault(); if (isDown) { if (!e.repeat) down(e.timeStamp); } else up(e.timeStamp); return true;
   };
   $('newscramble').onclick = () => setScramble(Cube.scramble());
   $('walk').onclick = () => Scan.open(Cube.apply(Cases.WSTART, scr), 'W');

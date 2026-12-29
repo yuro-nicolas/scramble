@@ -4,72 +4,102 @@ const HEX = { W: '#f6f7f8', Y: '#ffd000', R: '#e00016', O: '#ff6200', G: '#00ad4
 const View = (canvas => {
   const st = { ok: false, state: Cube.SOLVED.map(() => '.'), queue: [], busy: null, yaw: -.68, pitch: .52, sway: 0 };
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let render = () => {}, paint = () => {}, group, pivot, cubies = [];
+  let render = () => {}, paint = () => {}, pace = () => {}, group, pivot, cubies = [];
   try {
     const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(20, 1, .1, 80);
-    // a dark studio with soft boxes: the colours come from the lamps, and the gloss only picks up the boxes
+    gl.setPixelRatio(2); gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.autoClear = false; // two dots per pixel even on plain screens keeps the seams clean
+    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, .1, 80);
+    // a photo studio: one big soft lamp close by, so light falls off across each side, and dim walls with soft boxes
     const room = new THREE.Scene(), glow = (w, h, power, pos) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(power, power, power), side: THREE.DoubleSide })); m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m); };
-    room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 24, 16), new THREE.MeshBasicMaterial({ color: '#26272a', side: THREE.BackSide })));
-    glow(12, 2.2, 2.2, [0, 9, -10]); glow(3, 10, 5, [-13, 4, 3]); glow(2.5, 9, 4, [12, 5, -3]);
-    const pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(room, .02).texture; pm.dispose();
-    scene.add(new THREE.AmbientLight('#ffffff', 2.25));
-    const sun = new THREE.DirectionalLight('#ffffff', 1.15); sun.position.set(-3, 8, 6); scene.add(sun);
+    room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 24, 16), new THREE.MeshBasicMaterial({ color: '#6d6f74', side: THREE.BackSide })));
+    glow(14, 8, 1.1, [-3, 13, 2]); glow(6, 12, 1.8, [-14, 3, 6]); glow(5, 10, 1.2, [13, 3, 3]);
+    const pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(room, .06).texture; pm.dispose();
+    scene.add(new THREE.AmbientLight('#ffffff', 1.05));
+    const lamp = new THREE.SpotLight('#fffaf2', 21, 0, .55, 1, 1); lamp.position.set(-4, 6.6, 9); scene.add(lamp, lamp.target);
+    lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 5; lamp.shadow.bias = -.0006; lamp.shadow.normalBias = .02; lamp.shadow.camera.near = 6; lamp.shadow.camera.far = 18;
+    const fill = new THREE.PointLight('#f1f5ff', 13, 0, 1); fill.position.set(7, 1.5, 7); scene.add(fill);
     group = new THREE.Group(); pivot = new THREE.Group(); scene.add(group); group.add(pivot);
     /* Stickerless pieces. Every visible side is a tile of solid plastic over a dark core. Towards other
        pieces its corners are round and its colour fades to black in the narrow gap; on the cube's outer edges it
        stops half way round, where the tile of the next side takes over. */
-    const S = .4975, R = .055, tiles = {};
+    const S = .4965, INNER = .07, OUTER = .135, tiles = {};
     const tile = (a, b) => tiles[[a, b]] ||= (() => { // a, b: where the piece sits along the tile's own two directions
       const outline = [], N = 8;
       [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([su, sv], q) => {
-        const eu = a === su, ev = b === sv, rc = eu && ev ? .02 : eu || ev ? .075 : .125;
+        const eu = a === su, ev = b === sv, rc = eu && ev ? .02 : eu || ev ? .09 : .15;
         // how far round the edge the tile goes: 45 degrees on an outer edge, all the way down elsewhere
         const from = q % 2 ? ev : eu, to = q % 2 ? eu : ev, turn = o => o ? Math.PI / 4 : Math.PI / 2;
         for (let i = 0; i <= N; i++) { const t = (q + i / N) * Math.PI / 2, k = i / N; outline.push({ su, sv, rc, n: [Math.cos(t), Math.sin(t)], max: turn(from) + (turn(to) - turn(from)) * k, wall: (from ? 0 : 1 - k) + (to ? 0 : k) }); }
       });
-      const pos = [0, 0, S], nor = [0, 0, 1], shade = [1, 1, 1], idx = [], M = outline.length, rings = 10;
+      const pos = [0, 0, S], nor = [0, 0, 1], shade = [1, 1, 1], uv = [.5, .5], idx = [], M = outline.length, rings = 13, mix = (a, b, k) => a + (b - a) * k;
       // one line of points round the tile: how far in from its outline, how high, which way it faces, how dark
-      const ring = f => outline.forEach(o => { const [inn, z, t, dim] = f(o), c = S - Math.max(o.rc, inn), k = Math.max(o.rc - inn, 0); pos.push(o.su * c + o.n[0] * k, o.sv * c + o.n[1] * k, z); nor.push(o.n[0] * Math.sin(t), o.n[1] * Math.sin(t), Math.cos(t)); shade.push(dim, dim, dim); });
-      for (let k = 0; k < rings; k++) ring(o => { const t = o.max * k / (rings - 1); return [R * (1 - Math.sin(t)), S - R * (1 - Math.cos(t)), t, 1 - .97 * o.wall * Math.min(1, Math.max(0, (t - .3) / .5))]; });
-      // the walls lean in slightly, so two of them on one piece meet in a clean mitre
+      const ring = f => outline.forEach(o => {
+        const rad = mix(OUTER, INNER, o.wall), [inn, z, t, dim] = f(o, rad), c = S - Math.max(o.rc, inn), k = Math.max(o.rc - inn, 0);
+        let p = [o.su * c + o.n[0] * k, o.sv * c + o.n[1] * k, z], n = [o.n[0] * Math.sin(t), o.n[1] * Math.sin(t), Math.cos(t)];
+        if (a === o.su && b === o.sv) { // the cube's own corners are round like a ball
+          const q = S - rad, e = [Math.max(o.su * p[0] - q, 0), Math.max(o.sv * p[1] - q, 0), Math.max(z - q, 0)], l = Math.hypot(...e);
+          if (l > rad) p = [o.su * (q + e[0] / l * rad), o.sv * (q + e[1] / l * rad), q + e[2] / l * rad];
+          if (l > 1e-6) n = [o.su * e[0] / l, o.sv * e[1] / l, e[2] / l];
+        }
+        pos.push(...p); nor.push(...n); shade.push(dim, dim, dim); uv.push(p[0] + .5, p[1] + .5);
+      });
+      ring((o, rad) => [rad * 1.25, S, 0, 1]);
+      for (let k = 0; k < rings - 1; k++) ring((o, rad) => { const t = o.max * k / (rings - 2); return [rad * (1 - Math.sin(t)), S - rad * (1 - Math.cos(t)), t, 1 - .98 * o.wall * Math.min(1, Math.max(0, (t - .55) / .62)) ** 1.4]; });
+      // the walls lean in slightly, so two of them on one piece meet in a clean mitre,
       // and on an outer edge a small lip goes under the seam, so no light shows through
-      const mix = (a, b, k) => a + (b - a) * k, dip = R * (1 - Math.SQRT1_2) + .05;
-      ring(o => [mix(dip, .04, o.wall), S - mix(dip, .32, o.wall), mix(Math.PI / 4, Math.PI / 2, o.wall), mix(1, .03, o.wall)]);
+      ring((o, rad) => { const dip = rad * (1 - Math.SQRT1_2) + .04; return [mix(dip, .04, o.wall), S - mix(dip, .32, o.wall), mix(Math.PI / 4, Math.PI / 2, o.wall), mix(1, .02, o.wall)]; });
       for (let i = 0; i < M; i++) { const j = (i + 1) % M; idx.push(0, 1 + i, 1 + j); for (let k = 0; k < rings; k++) { const p = 1 + k * M, q = p + M; idx.push(p + i, q + i, q + j, p + i, q + j, p + j); } }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3)); g.setIndex(idx); return g;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
     })();
-    const VIVID = { W: '#eef0f3', Y: '#ffd000', R: '#e00016', O: '#ff5c00', G: '#00b04a', B: '#0050e6', '.': '#8b9099' };
-    const mats = Object.fromEntries(Object.entries(VIVID).map(([k, color]) => [k, new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: .5, envMapIntensity: .8, clearcoat: .8, clearcoatRoughness: .16, side: THREE.DoubleSide })]));
-    const dark = new THREE.MeshStandardMaterial({ color: '#060607', roughness: .9, envMapIntensity: .2 }), core = new THREE.BoxGeometry(.94, .94, .94);
+    // satin plastic with a fine moulded grain, not a mirror
+    const gc = document.createElement('canvas'); gc.width = gc.height = 256; const gx = gc.getContext('2d'), gd = gx.createImageData(256, 256);
+    for (let i = 0; i < gd.data.length; i += 4) { gd.data[i] = gd.data[i + 1] = gd.data[i + 2] = 118 + Math.random() * 20; gd.data[i + 3] = 255; } gx.putImageData(gd, 0, 0);
+    const grain = new THREE.CanvasTexture(gc); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.anisotropy = 4;
+    const VIVID = { W: '#dcdee1', Y: '#f2bd00', R: '#c40a1c', O: '#f55a00', G: '#009a45', B: '#0a47c4', '.': '#7d8189' };
+    const mats = Object.fromEntries(Object.entries(VIVID).map(([k, color]) => [k, new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: .52, envMapIntensity: .7, bumpMap: grain, bumpScale: .35, clearcoat: .12, clearcoatRoughness: .45, side: THREE.DoubleSide })]));
+    const dark = new THREE.MeshStandardMaterial({ color: '#060607', roughness: .9, envMapIntensity: .2 }), core = new THREE.BoxGeometry(.88, .88, .88);
     const side = [], byPos = new Map(), FACING = { '0,0,1': [0, 0], '0,0,-1': [0, Math.PI], '1,0,0': [0, Math.PI / 2], '-1,0,0': [0, -Math.PI / 2], '0,1,0': [-Math.PI / 2, 0], '0,-1,0': [Math.PI / 2, 0] };
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
       const c = new THREE.Group(); c.position.set(x, y, z); c.userData = [x, y, z]; c.add(new THREE.Mesh(core, dark)); group.add(c); cubies.push(c); byPos.set([x, y, z] + '', c);
     }
     Cube.P.forEach((s, i) => {
       const e = new THREE.Euler(...FACING[s.n + ''], 0), at = new THREE.Vector3(...s.p), dir = (x, y) => Math.round(new THREE.Vector3(x, y, 0).applyEuler(e).dot(at));
-      const m = side[i] = new THREE.Mesh(tile(dir(1, 0), dir(0, 1)), mats['.']); m.rotation.copy(e); byPos.get(s.p + '').add(m);
+      const m = side[i] = new THREE.Mesh(tile(dir(1, 0), dir(0, 1)), mats['.']); m.rotation.copy(e); m.castShadow = m.receiveShadow = true; byPos.get(s.p + '').add(m);
     });
-    // soft shadow on the table
-    const sc = document.createElement('canvas'); sc.width = sc.height = 128; const g2 = sc.getContext('2d'), rg = g2.createRadialGradient(64, 64, 4, 64, 64, 64);
-    rg.addColorStop(0, 'rgba(20,22,28,.42)'); rg.addColorStop(.45, 'rgba(20,22,28,.17)'); rg.addColorStop(1, 'rgba(20,22,28,0)'); g2.fillStyle = rg; g2.fillRect(0, 0, 128, 128);
-    const shade = new THREE.Mesh(new THREE.PlaneGeometry(7, 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false })); shade.position.set(0, -2.95, -5); scene.add(shade);
+    // the table: a shadow under the cube, drawn first so a turning layer never cuts into it
+    const table = new THREE.Scene(), stand = new THREE.Group(), sc = document.createElement('canvas'); sc.width = sc.height = 256; table.add(stand);
+    const g2 = sc.getContext('2d'), px = g2.createImageData(256, 256);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { // darkest at the foot of the cube, softer further out
+      const u = Math.abs(x - 127.5) / 127.5 * 4, v = Math.abs(y - 127.5) / 127.5 * 4, d = Math.hypot(Math.max(u - 1.3, 0), Math.max(v - 1.3, 0)), edge = Math.max(0, 1 - d / 2);
+      px.data[(y * 256 + x) * 4 + 3] = 255 * edge * edge * (.2 + .5 * Math.exp(-d * 3.2));
+    }
+    g2.putImageData(px, 0, 0);
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = -1.56; stand.add(shadow);
+    const lc = document.createElement('canvas'); lc.width = lc.height = 128; const g3 = lc.getContext('2d'), pool = g3.createRadialGradient(64, 64, 6, 64, 64, 64);
+    pool.addColorStop(0, 'rgba(255,255,255,.2)'); pool.addColorStop(.6, 'rgba(255,255,255,.07)'); pool.addColorStop(1, 'rgba(255,255,255,0)'); g3.fillStyle = pool; g3.fillRect(0, 0, 128, 128);
+    const lit = new THREE.Mesh(shadow.geometry, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(lc), transparent: true })); lit.rotation.x = -Math.PI / 2; lit.position.y = -1.57; lit.renderOrder = -1; stand.add(lit); // lamplight on a dark table; invisible on white
+    let slow = 0, lean = false;
+    pace = dt => { // a computer that can't keep up gets a plainer picture instead of jerky turns
+      if (lean || document.hidden || dt > 3000 || performance.now() < 3000 || document.body.classList.contains('timing')) return; // loading and the still timer cube say nothing about speed
+      slow = Math.max(0, slow + (dt > 34 ? Math.min(dt / 34, 5) : -1)); if (slow < 16) return;
+      lean = st.lean = true; lamp.castShadow = false; gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+      for (const m of Object.values(mats)) { m.bumpMap = null; m.clearcoat = 0; m.needsUpdate = true; } gl.setSize(canvas.clientWidth, canvas.clientHeight, false); render();
+    };
     paint = () => { st.state.forEach((c, i) => side[i].material = mats[c] || mats['.']); render(); };
-    render = () => { group.rotation.set(st.pitch, st.yaw + st.sway, 0, 'XYZ'); gl.render(scene, cam); };
+    render = () => { group.rotation.set(st.pitch, st.yaw + st.sway, 0, 'XYZ'); stand.rotation.copy(group.rotation); gl.clear(); gl.render(table, cam); gl.clearDepth(); gl.render(scene, cam); };
     const ro = new ResizeObserver(() => {
       const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
       gl.setSize(w, h, false); cam.aspect = w / h;
-      cam.position.set(0, -.12, 15.6 * Math.max(1, 1 / cam.aspect)); cam.updateProjectionMatrix(); render();
+      cam.position.set(0, -.12, 13.4 * Math.max(1, 1.08 / cam.aspect)); cam.updateProjectionMatrix(); render();
     });
     ro.observe(canvas);
-    let drag = null, calmUntil = 0, t1 = 0, phase = 0;
+    let drag = null, calmUntil = 0, t0 = 0, t1 = 0, phase = 0;
     canvas.addEventListener('pointerdown', e => { st.yaw += st.sway; st.sway = 0; phase = 0; drag = [e.clientX, e.clientY, st.yaw, st.pitch]; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', e => { if (!drag) return; st.yaw = drag[2] + (e.clientX - drag[0]) / 110; st.pitch = Math.max(-1.45, Math.min(1.45, drag[3] + (e.clientY - drag[1]) / 110)); render(); });
     for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { drag = null; calmUntil = performance.now() + 2500; });
     canvas.addEventListener('dblclick', () => face());
     // when left alone the cube sways a little, so its depth reads
-    const drift = t => { requestAnimationFrame(drift); if (t - t1 < 32) return; const dt = Math.min(t - t1, 100); t1 = t; if (drag || t < calmUntil || calm.matches || document.body.classList.contains('timing')) return; phase += dt / 1000; st.sway = Math.sin(phase * .7) * .16; if (!st.busy) render(); };
+    const drift = t => { requestAnimationFrame(drift); pace(t - t0); t0 = t; if (t - t1 < 32) return; const dt = Math.min(t - t1, 100); t1 = t; if (drag || t < calmUntil || calm.matches || st.lean || document.body.classList.contains('timing')) return; phase += dt / 1000; st.sway = Math.sin(phase * .7) * .16; if (!st.busy) render(); };
     requestAnimationFrame(drift);
     st.ok = true;
   } catch (e) { canvas.hidden = true; document.getElementById('no3d').hidden = false; }
