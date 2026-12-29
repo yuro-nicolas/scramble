@@ -14,14 +14,14 @@ const Learn = (() => {
   const full = c => c.partial ? name(c) : c.set === 'PLL' ? c.no + ' perm' : c.id + (c.name ? ', ' + c.name : '');
   const show = c => {
     cur = c; App.title(full(c), 'Hold yellow on top and green in front.');
-    Player.load({ start: Cases.look(c), moves: Cube.parse(c.alg), auto: true, loop: true }); draw();
+    Player.load({ start: Cases.look(c), moves: Cube.parse(c.alg), auto: true, loop: true, kind: c.set === 'F2L' ? 'side' : 'top' }); draw();
   };
   const newCross = () => {
     const scr = Cube.scramble(18), s = Cube.apply(Cases.START, scr), white = new Set();
     for (const e of Cube.EDGES) if (e.some(i => s[i] === 'W')) e.forEach(i => white.add(i));
     cross = { scr, sol: Solver.cross(s), start: s.map((c, i) => white.has(i) || i % 9 === 4 ? c : '.') };
     App.title('Practice cross', 'Plan the four white edges before you look at the answer.');
-    Player.load({ start: cross.start, moves: cross.sol, hidden: true, loop: true });
+    Player.load({ start: cross.start, moves: cross.sol, hidden: true, loop: true, kind: 'side' });
   };
   const draw = () => {
     $('sets').innerHTML = Object.entries(SETS).map(([k, v]) => `<button type="button" data-set="${k}" aria-pressed="${k === set}">${v[0]}</button>`).join('');

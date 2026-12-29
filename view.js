@@ -2,7 +2,7 @@
 const HEX = { W: '#f6f7f8', Y: '#ffd000', R: '#e00016', O: '#ff6200', G: '#00ad4a', B: '#0050e6', '.': '#8b9099' };
 
 const View = (canvas => {
-  const st = { ok: false, state: Cube.SOLVED.map(() => '.'), queue: [], busy: null, yaw: -.68, pitch: .52, sway: 0 };
+  const st = { ok: false, state: Cube.SOLVED.map(() => '.'), queue: [], busy: null, yaw: -.62, pitch: .52, pose: [-.62, .52] };
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let render = () => {}, paint = () => {}, pace = () => {}, group, pivot, cubies = [];
   try {
@@ -55,8 +55,10 @@ const View = (canvas => {
     const gc = document.createElement('canvas'); gc.width = gc.height = 256; const gx = gc.getContext('2d'), gd = gx.createImageData(256, 256);
     for (let i = 0; i < gd.data.length; i += 4) { gd.data[i] = gd.data[i + 1] = gd.data[i + 2] = 118 + Math.random() * 20; gd.data[i + 3] = 255; } gx.putImageData(gd, 0, 0);
     const grain = new THREE.CanvasTexture(gc); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.anisotropy = 4;
-    const VIVID = { W: '#dcdee1', Y: '#f2bd00', R: '#c40a1c', O: '#f55a00', G: '#009a45', B: '#0a47c4', '.': '#7d8189' };
-    const mats = Object.fromEntries(Object.entries(VIVID).map(([k, color]) => [k, new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: .52, envMapIntensity: .7, bumpMap: grain, bumpScale: .35, clearcoat: .12, clearcoatRoughness: .45, side: THREE.DoubleSide })]));
+    const VIVID = { W: '#e4e6e9', Y: '#ffc800', R: '#c8000f', O: '#ff6400', G: '#009b3a', B: '#0038c8', '.': '#7d8189' };
+    // room light bouncing off satin greys the colours, so put back the saturation it takes away
+    const rich = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.rgb = clamp(mix(vec3(dot(gl_FragColor.rgb, vec3(.2126, .7152, .0722))), gl_FragColor.rgb, 1.22), 0., 1.);'); };
+    const mats = Object.fromEntries(Object.entries(VIVID).map(([k, color]) => { const m = new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: .5, specularIntensity: .45, envMapIntensity: .55, bumpMap: grain, bumpScale: .25, clearcoat: .06, clearcoatRoughness: .4, side: THREE.DoubleSide }); if (!'W.'.includes(k)) m.onBeforeCompile = rich; return [k, m]; }));
     const dark = new THREE.MeshStandardMaterial({ color: '#060607', roughness: .9, envMapIntensity: .2 }), core = new THREE.BoxGeometry(.88, .88, .88);
     const side = [], byPos = new Map(), FACING = { '0,0,1': [0, 0], '0,0,-1': [0, Math.PI], '1,0,0': [0, Math.PI / 2], '-1,0,0': [0, -Math.PI / 2], '0,1,0': [-Math.PI / 2, 0], '0,-1,0': [Math.PI / 2, 0] };
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
@@ -82,28 +84,35 @@ const View = (canvas => {
     pace = dt => { // a computer that can't keep up gets a plainer picture instead of jerky turns
       if (lean || document.hidden || dt > 3000 || performance.now() < 3000 || document.body.classList.contains('timing')) return; // loading and the still timer cube say nothing about speed
       slow = Math.max(0, slow + (dt > 34 ? Math.min(dt / 34, 5) : -1)); if (slow < 16) return;
-      lean = st.lean = true; lamp.castShadow = false; gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+      lean = true; lamp.castShadow = false; gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
       for (const m of Object.values(mats)) { m.bumpMap = null; m.clearcoat = 0; m.needsUpdate = true; } gl.setSize(canvas.clientWidth, canvas.clientHeight, false); render();
     };
     paint = () => { st.state.forEach((c, i) => side[i].material = mats[c] || mats['.']); render(); };
-    render = () => { group.rotation.set(st.pitch, st.yaw + st.sway, 0, 'XYZ'); stand.rotation.copy(group.rotation); gl.clear(); gl.render(table, cam); gl.clearDepth(); gl.render(scene, cam); };
+    render = () => { group.rotation.set(st.pitch, st.yaw, 0, 'XYZ'); stand.rotation.copy(group.rotation); gl.clear(); gl.render(table, cam); gl.clearDepth(); gl.render(scene, cam); };
     const ro = new ResizeObserver(() => {
       const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
       gl.setSize(w, h, false); cam.aspect = w / h;
       cam.position.set(0, -.12, 13.4 * Math.max(1, 1.08 / cam.aspect)); cam.updateProjectionMatrix(); render();
     });
     ro.observe(canvas);
-    let drag = null, calmUntil = 0, t0 = 0, t1 = 0, phase = 0;
-    canvas.addEventListener('pointerdown', e => { st.yaw += st.sway; st.sway = 0; phase = 0; drag = [e.clientX, e.clientY, st.yaw, st.pitch]; canvas.setPointerCapture(e.pointerId); });
+    // the camera is locked: dragging only peeks round the cube, and letting go brings the view back
+    let drag = null, back = 0;
+    canvas.addEventListener('pointerdown', e => { cancelAnimationFrame(back); drag = [e.clientX, e.clientY, st.yaw, st.pitch]; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', e => { if (!drag) return; st.yaw = drag[2] + (e.clientX - drag[0]) / 110; st.pitch = Math.max(-1.45, Math.min(1.45, drag[3] + (e.clientY - drag[1]) / 110)); render(); });
-    for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { drag = null; calmUntil = performance.now() + 2500; });
-    canvas.addEventListener('dblclick', () => face());
-    // when left alone the cube sways a little, so its depth reads
-    const drift = t => { requestAnimationFrame(drift); pace(t - t0); t0 = t; if (t - t1 < 32) return; const dt = Math.min(t - t1, 100); t1 = t; if (drag || t < calmUntil || calm.matches || st.lean || document.body.classList.contains('timing')) return; phase += dt / 1000; st.sway = Math.sin(phase * .7) * .16; if (!st.busy) render(); };
-    requestAnimationFrame(drift);
+    const home = () => {
+      if (!drag) return; drag = null; const from = [st.yaw, st.pitch], t0 = performance.now(), to = st.pose;
+      const glide = t => { if (st.pose !== to) return; const k = calm.matches ? 1 : Math.max(0, Math.min(1, (t - t0) / 320)), e = 1 - (1 - k) ** 3; st.yaw = from[0] + (to[0] - from[0]) * e; st.pitch = from[1] + (to[1] - from[1]) * e; render(); if (k < 1) back = requestAnimationFrame(glide); };
+      back = requestAnimationFrame(glide);
+    };
+    for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, home);
     st.ok = true;
   } catch (e) { canvas.hidden = true; document.getElementById('no3d').hidden = false; }
-  const face = () => { st.yaw = -.68; st.pitch = .52; render(); };
+  /* The best place to watch an algorithm from, picked once so the camera never moves while it plays:
+     from the side whose layers turn most, and higher up when the top is what changes. */
+  const aim = (moves = [], kind = '') => {
+    const n = l => moves.filter(m => l.includes(m[0])).length, left = n('Ll') > n('Rr');
+    st.pose = [left ? .62 : -.62, kind === 'top' ? .62 : kind === 'side' ? .42 : .52]; [st.yaw, st.pitch] = st.pose; render();
+  };
 
   const finish = () => { if (!st.busy) return; const b = st.busy; st.busy = null; cancelAnimationFrame(b.raf); clearTimeout(b.late); b.end(); };
   const run = (m, ms) => new Promise(done => {
@@ -116,20 +125,21 @@ const View = (canvas => {
     for (const c of cubies) if (layers.includes(c.userData[axis])) pivot.add(c);
     const goal = dir * sign * turns * Math.PI / 2, dur = ms * (turns === 2 ? 1.5 : 1), t0 = performance.now(), key = 'xyz'[axis];
     st.busy = { end, raf: 0, late: setTimeout(finish, dur + 400) }; // the timeout covers a hidden tab
-    const tick = t => { const k = Math.max(0, Math.min(1, (t - t0) / dur)); pivot.rotation[key] = goal * (k * k * (3 - 2 * k)); render(); if (k < 1) st.busy && (st.busy.raf = requestAnimationFrame(tick)); else finish(); };
+    let before = 0;
+    const tick = t => { if (before) pace(t - before); before = t; const k = Math.max(0, Math.min(1, (t - t0) / dur)); pivot.rotation[key] = goal * (k * k * (3 - 2 * k)); render(); if (k < 1) st.busy && (st.busy.raf = requestAnimationFrame(tick)); else finish(); };
     st.busy.raf = requestAnimationFrame(tick);
   });
   return {
     set(s) { finish(); st.state = s.slice(); paint(); },
     move(m, ms = 300) { finish(); return run(m, ms); },
-    get state() { return st.state; }, face, finish
+    get state() { return st.state; }, aim, finish
   };
 })(document.getElementById('cube'));
 
 /* Player: a start position and a list of moves, with a place in that list. */
 const Player = (() => {
   const $ = id => document.getElementById(id);
-  const p = { start: View.state, moves: [], at: 0, playing: 0, hidden: false, loop: false };
+  const p = { start: View.state, moves: [], at: 0, playing: 0, hidden: false, loop: false, wait: 0 };
   let shown = null;
   const speed = () => 1050 - +$('speed').value;
   const draw = () => {
@@ -137,13 +147,14 @@ const Player = (() => {
     if (key !== shown) { shown = key; $('tokens').innerHTML = p.hidden ? '<span class="quiet">Algorithm hidden</span>' : p.moves.map((m, i) => `<button type="button" data-i="${i}" aria-label="Go to move ${i + 1}, ${m}">${m}</button>`).join(''); }
     [...$('tokens').querySelectorAll('[data-i]')].forEach((b, i) => b.className = i < p.at ? 'past' : i === p.at ? 'now' : '');
     $('player').hidden = !p.moves.length;
-    $('play').textContent = p.playing ? 'Pause' : p.at >= p.moves.length ? 'Replay' : 'Play';
+    $('play').textContent = p.wait ? `Starts in ${p.wait}` : p.playing ? 'Pause' : p.at >= p.moves.length ? 'Replay' : 'Play';
     $('back').disabled = $('first').disabled = p.at === 0; $('next').disabled = p.at >= p.moves.length;
     const now = $('tokens').querySelector('.now') || $('tokens').lastElementChild;
     if (now) $('tokens').scrollTo({ left: now.offsetLeft - $('tokens').clientWidth / 2 + now.offsetWidth / 2, behavior: 'smooth' });
     p.onmove?.(p);
   };
-  const stop = () => { p.playing = 0; };
+  let clock;
+  const stop = () => { p.playing = 0; p.wait = 0; clearInterval(clock); };
   const go = i => { stop(); p.at = i; View.set(Cube.apply(p.start, p.moves.slice(0, i))); draw(); };
   const step = d => {
     stop();
@@ -152,6 +163,7 @@ const Player = (() => {
   };
   const play = async () => {
     if (p.playing) { stop(); return draw(); }
+    stop();
     if (p.at >= p.moves.length) { View.set(p.start); p.at = 0; }
     const run = p.playing = Math.random() || 1; draw();
     const rest = ms => new Promise(r => setTimeout(r, ms));
@@ -161,15 +173,19 @@ const Player = (() => {
       await rest(1600); if (p.playing !== run) break; // show the result, then start over
       const c = $('cube').style; c.opacity = 0; await rest(260); // fade over the jump back
       if (p.playing === run) { p.at = 0; View.set(p.start); draw(); }
-      c.opacity = ''; await rest(800);
+      c.opacity = ''; await rest(2500);
     }
     if (p.playing === run) { stop(); draw(); }
   };
-  let wait;
-  const load = ({ start, moves, at = 0, auto = false, loop = false, hidden = false }) => {
-    clearTimeout(wait); stop(); Object.assign(p, { start, moves, at, hidden, loop });
-    View.set(Cube.apply(start, moves.slice(0, at))); draw();
-    if (auto && !(loop && matchMedia('(prefers-reduced-motion: reduce)').matches)) { const mine = p.moves; wait = setTimeout(() => { if (p.moves === mine && !p.playing && p.at === 0) play(); }, 550); }
+  const load = ({ start, moves, at = 0, auto = false, loop = false, hidden = false, kind = null }) => {
+    stop(); Object.assign(p, { start, moves, at, hidden, loop });
+    if (kind !== null) View.aim(moves, kind); else View.aim();
+    View.set(Cube.apply(start, moves.slice(0, at)));
+    if (auto && !loop) play(); // moves the person typed or asked for
+    else if (auto && !matchMedia('(prefers-reduced-motion: reduce)').matches) { // hold still on the case first, so it can be read
+      p.wait = 3; clock = setInterval(() => { if (--p.wait > 0) draw(); else play(); }, 1000);
+    }
+    draw();
   };
   $('tokens').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) go(+b.dataset.i + 1); });
   $('play').onclick = play; $('next').onclick = () => step(1); $('back').onclick = () => step(-1); $('first').onclick = () => go(0);

@@ -2,7 +2,7 @@
 
 A twisty puzzle trainer. It starts with the 3x3 Rubik's cube and the CFOP method.
 
-- **Learn**: 41 F2L, 57 OLL and 21 PLL cases, a 16-algorithm starter set and cross practice. The 3D cube plays the selected case on a loop.
+- **Learn**: 41 F2L, 57 OLL and 21 PLL cases, a 16-algorithm starter set and cross practice. The 3D cube holds the case still for three seconds, then plays it on a loop.
 - **Moves**: press or type any move (R, R', U2, r, M, x and so on) and watch it on the cube.
 - **Timer**: random scrambles shown on the cube, averages of 5, 12, 50 and 100, +2, DNF, inspection and sessions.
 - **Scan**: read a real cube with a camera, photos or by hand, find its exact case, and follow a step-by-step CFOP solve.
