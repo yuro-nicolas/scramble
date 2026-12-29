@@ -7,13 +7,13 @@ const Learn = (() => {
     OLL: ['OLL', 'Orient the last layer: one algorithm turns the whole top yellow.'],
     PLL: ['PLL', 'Permute the last layer: one algorithm moves the top pieces home. Arrows show where each piece goes.']
   };
-  let set = Store.get('set', 'EASY'), cur = null, quiz = false, cross = null; if (!SETS[set]) set = 'EASY';
+  let set = Store.get('set', 'EASY'), cur = null, cross = null; if (!SETS[set]) set = 'EASY';
   const learned = () => Store.read('learned', { ids: [] }).ids;
   const key = c => c.partial ? 'EO ' + c.no : c.id;
   const name = c => c.partial ? { line: 'Line', L: 'L shape', dot: 'Dot' }[c.no] : c.set === 'PLL' ? c.no + ' perm' : c.name || c.id;
   const full = c => c.partial ? name(c) : c.set === 'PLL' ? c.no + ' perm' : c.id + (c.name ? ', ' + c.name : '');
   const show = c => {
-    cur = c; quiz = false; App.title(full(c), 'Hold yellow on top and green in front.');
+    cur = c; App.title(full(c), 'Hold yellow on top and green in front.');
     Player.load({ start: Cases.look(c), moves: Cube.parse(c.alg), auto: true, loop: true }); draw();
   };
   const newCross = () => {
@@ -23,11 +23,6 @@ const Learn = (() => {
     App.title('Practice cross', 'Plan the four white edges before you look at the answer.');
     Player.load({ start: cross.start, moves: cross.sol, hidden: true, loop: true });
   };
-  const startQuiz = () => {
-    const list = ALGS[set], c = list[Math.random() * list.length | 0], u = [[], ['U'], ["U'"], ['U2']][Math.random() * 4 | 0];
-    cur = c; quiz = true; App.title('Which case is this?', 'Drag the cube to look around, then reveal.');
-    Player.load({ start: Cube.apply(Cases.look(c), Cube.inverse(u)), moves: [...u, ...Cube.parse(c.alg)], hidden: true, loop: true }); draw();
-  };
   const draw = () => {
     $('sets').innerHTML = Object.entries(SETS).map(([k, v]) => `<button type="button" data-set="${k}" aria-pressed="${k === set}">${v[0]}</button>`).join('');
     const done = new Set(learned());
@@ -36,19 +31,17 @@ const Learn = (() => {
       $('cases').innerHTML = ''; return;
     }
     const list = ALGS[set], n = list.filter(c => done.has(key(c))).length;
-    const act = quiz ? `<button type="button" class="main" data-do="reveal">Reveal and play</button>` : cur ? `<button type="button" data-do="learned">${done.has(key(cur)) ? 'Mark as not learned' : 'Mark as learned'}</button>` : '';
-    $('setintro').innerHTML = `<p>${SETS[set][1]}</p><div class="row"><button type="button" data-do="quiz">Quiz me</button>${act}<span class="quiet">${n} of ${list.length} learned</span></div>`;
+    const act = cur ? `<button type="button" data-do="learned">${done.has(key(cur)) ? 'Mark as not learned' : 'Mark as learned'}</button>` : '';
+    $('setintro').innerHTML = `<p>${SETS[set][1]}</p><div class="row">${act}<span class="quiet">${n} of ${list.length} learned</span></div>`;
     const groups = Object.groupBy ? Object.groupBy(list, c => c.group) : list.reduce((o, c) => ((o[c.group] ||= []).push(c), o), {});
-    $('cases').innerHTML = Object.entries(groups).map(([g, l]) => `<div class="group"><h3>${g}</h3><div class="grid">${l.map(c => `<button type="button" class="case${done.has(key(c)) ? ' done' : ''}" data-case="${list.indexOf(c)}" aria-pressed="${!quiz && cur === c}">${Cases.svg(c)}<span><b>${name(c)}</b>${c.alg}</span></button>`).join('')}</div></div>`).join('');
+    $('cases').innerHTML = Object.entries(groups).map(([g, l]) => `<div class="group"><h3>${g}</h3><div class="grid">${l.map(c => `<button type="button" class="case${done.has(key(c)) ? ' done' : ''}" data-case="${list.indexOf(c)}" aria-pressed="${cur === c}">${Cases.svg(c)}<span><b>${name(c)}</b>${c.alg}</span></button>`).join('')}</div></div>`).join('');
   };
-  $('sets').onclick = e => { const b = e.target.closest('[data-set]'); if (!b) return; set = b.dataset.set; Store.put('set', set); cur = null; quiz = false; draw(); enter(); $('panel').scrollTop = 0; };
+  $('sets').onclick = e => { const b = e.target.closest('[data-set]'); if (!b) return; set = b.dataset.set; Store.put('set', set); cur = null; draw(); enter(); $('panel').scrollTop = 0; };
   $('cases').onclick = e => { const b = e.target.closest('[data-case]'); if (!b) return; const i = +b.dataset.case; show(ALGS[set][i]); $('cases').querySelector(`[data-case="${i}"]`).focus({ preventScroll: true }); };
   $('setintro').onclick = e => {
     const d = e.target.dataset.do;
     if (d === 'cross') { newCross(); $('crossinfo').textContent = ''; }
     if (d === 'answer') { if (!cross) newCross(); $('crossinfo').textContent = `Shortest cross: ${cross.sol.length} moves.`; Player.reveal(); Player.go(0); Player.play(); }
-    if (d === 'quiz') startQuiz();
-    if (d === 'reveal') { quiz = false; App.title(full(cur), 'Hold yellow on top and green in front.'); draw(); Player.reveal(); Player.go(0); Player.play(); }
     if (d === 'learned') { const l = learned(), k = key(cur); Store.save('learned', { ids: l.includes(k) ? l.filter(x => x !== k) : [...l, k] }); }
   };
   Store.on(p => { if (p === 'learned') draw(); });

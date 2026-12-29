@@ -1,50 +1,60 @@
 /* The 3D cube, its player, and the small flat case diagrams. */
-const HEX = { W: '#f4f5f6', Y: '#ffd500', R: '#d8121f', O: '#ff6a00', G: '#00a651', B: '#0a55d0', '.': '#9a9fa8' };
+const HEX = { W: '#f6f7f8', Y: '#ffd000', R: '#e00016', O: '#ff6200', G: '#00ad4a', B: '#0050e6', '.': '#8b9099' };
 
 const View = (canvas => {
   const st = { ok: false, state: Cube.SOLVED.map(() => '.'), queue: [], busy: null, yaw: -.68, pitch: .52, sway: 0 };
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let render = () => {}, paint = () => {}, open = () => {}, group, pivot, cubies = [];
+  let render = () => {}, paint = () => {}, group, pivot, cubies = [];
   try {
     const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(20, 1, .1, 80);
-    // a plain studio for the plastic to reflect: pale walls, a soft box overhead and one to the left
+    // a dark studio with soft boxes: the colours come from the lamps, and the gloss only picks up the boxes
     const room = new THREE.Scene(), glow = (w, h, power, pos) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(power, power, power), side: THREE.DoubleSide })); m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m); };
-    room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 24, 16), new THREE.MeshBasicMaterial({ color: '#b4b6bb', side: THREE.BackSide })));
-    glow(9, 6, 2.6, [0, 12, 3]); glow(4, 9, 3, [-12, 3, 5]); glow(3, 8, 1.6, [12, 2, 4]);
-    const pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(room, .03).texture; pm.dispose();
-    scene.add(new THREE.AmbientLight('#ffffff', .8));
-    const fill = new THREE.DirectionalLight('#ffffff', .75); fill.position.set(6, 1, 5); scene.add(fill);
-    const sun = new THREE.DirectionalLight('#ffffff', .65); sun.position.set(-3, 7, 6); scene.add(sun);
+    room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 24, 16), new THREE.MeshBasicMaterial({ color: '#26272a', side: THREE.BackSide })));
+    glow(12, 2.2, 2.2, [0, 9, -10]); glow(3, 10, 5, [-13, 4, 3]); glow(2.5, 9, 4, [12, 5, -3]);
+    const pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(room, .02).texture; pm.dispose();
+    scene.add(new THREE.AmbientLight('#ffffff', 2.25));
+    const sun = new THREE.DirectionalLight('#ffffff', 1.15); sun.position.set(-3, 8, 6); scene.add(sun);
     group = new THREE.Group(); pivot = new THREE.Group(); scene.add(group); group.add(pivot);
-    /* A stickerless piece: a rounded cube made of six patches that meet along the middle of each
-       rounded edge, so every side is its own solid colour of plastic right up to the seam. */
-    const S = .4925, R = .125, N = 7, line = [];
-    for (let i = 0; i <= N; i++) line.push(-S + R * (1 - Math.tan((1 - i / N) * Math.PI / 4)) );
-    const ticks = [...line, ...line.map(v => -v).reverse()], T = ticks.length;
-    const pos = [], nor = [], idx = [];
-    for (const v of ticks) for (const u of ticks) {
-      const c = S - R, q = [Math.max(-c, Math.min(c, u)), Math.max(-c, Math.min(c, v)), c], d = [u - q[0], v - q[1], R], l = Math.hypot(...d);
-      nor.push(...d.map(x => x / l)); pos.push(...q.map((x, k) => x + d[k] / l * R));
-    }
-    for (let j = 0; j < T - 1; j++) for (let i = 0; i < T - 1; i++) { const a = j * T + i; idx.push(a, a + 1, a + T + 1, a, a + T + 1, a + T); }
-    const patch = new THREE.BufferGeometry(); patch.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); patch.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); patch.setIndex(idx);
-    const plastic = color => new THREE.MeshPhysicalMaterial({ color, emissive: color, emissiveIntensity: .1, roughness: .4, envMapIntensity: .6, clearcoat: .3, clearcoatRoughness: .25 });
-    const mats = Object.fromEntries(Object.entries(HEX).map(([k, v]) => [k, plastic(k === 'W' ? '#dfe2e6' : v)])), inner = new THREE.MeshStandardMaterial({ color: '#2b2d32', roughness: .7, envMapIntensity: .5 });
-    const core = new THREE.BoxGeometry(.87, .87, .87); // the dark plastic seen in the gaps
-    const side = [], hidden = [], byPos = new Map(), FACING = { '0,0,1': [0, 0], '0,0,-1': [0, Math.PI], '1,0,0': [0, Math.PI / 2], '-1,0,0': [0, -Math.PI / 2], '0,1,0': [-Math.PI / 2, 0], '0,-1,0': [Math.PI / 2, 0] };
+    /* Stickerless pieces. Every visible side is a tile of solid plastic over a dark core. Towards other
+       pieces its corners are round and its colour fades to black in the narrow gap; on the cube's outer edges it
+       stops half way round, where the tile of the next side takes over. */
+    const S = .4975, R = .055, tiles = {};
+    const tile = (a, b) => tiles[[a, b]] ||= (() => { // a, b: where the piece sits along the tile's own two directions
+      const outline = [], N = 8;
+      [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([su, sv], q) => {
+        const eu = a === su, ev = b === sv, rc = eu && ev ? .02 : eu || ev ? .075 : .125;
+        // how far round the edge the tile goes: 45 degrees on an outer edge, all the way down elsewhere
+        const from = q % 2 ? ev : eu, to = q % 2 ? eu : ev, turn = o => o ? Math.PI / 4 : Math.PI / 2;
+        for (let i = 0; i <= N; i++) { const t = (q + i / N) * Math.PI / 2, k = i / N; outline.push({ su, sv, rc, n: [Math.cos(t), Math.sin(t)], max: turn(from) + (turn(to) - turn(from)) * k, wall: (from ? 0 : 1 - k) + (to ? 0 : k) }); }
+      });
+      const pos = [0, 0, S], nor = [0, 0, 1], shade = [1, 1, 1], idx = [], M = outline.length, rings = 10;
+      // one line of points round the tile: how far in from its outline, how high, which way it faces, how dark
+      const ring = f => outline.forEach(o => { const [inn, z, t, dim] = f(o), c = S - Math.max(o.rc, inn), k = Math.max(o.rc - inn, 0); pos.push(o.su * c + o.n[0] * k, o.sv * c + o.n[1] * k, z); nor.push(o.n[0] * Math.sin(t), o.n[1] * Math.sin(t), Math.cos(t)); shade.push(dim, dim, dim); });
+      for (let k = 0; k < rings; k++) ring(o => { const t = o.max * k / (rings - 1); return [R * (1 - Math.sin(t)), S - R * (1 - Math.cos(t)), t, 1 - .97 * o.wall * Math.min(1, Math.max(0, (t - .3) / .5))]; });
+      // the walls lean in slightly, so two of them on one piece meet in a clean mitre
+      // and on an outer edge a small lip goes under the seam, so no light shows through
+      const mix = (a, b, k) => a + (b - a) * k, dip = R * (1 - Math.SQRT1_2) + .05;
+      ring(o => [mix(dip, .04, o.wall), S - mix(dip, .32, o.wall), mix(Math.PI / 4, Math.PI / 2, o.wall), mix(1, .03, o.wall)]);
+      for (let i = 0; i < M; i++) { const j = (i + 1) % M; idx.push(0, 1 + i, 1 + j); for (let k = 0; k < rings; k++) { const p = 1 + k * M, q = p + M; idx.push(p + i, q + i, q + j, p + i, q + j, p + j); } }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3)); g.setIndex(idx); return g;
+    })();
+    const VIVID = { W: '#eef0f3', Y: '#ffd000', R: '#e00016', O: '#ff5c00', G: '#00b04a', B: '#0050e6', '.': '#8b9099' };
+    const mats = Object.fromEntries(Object.entries(VIVID).map(([k, color]) => [k, new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: .5, envMapIntensity: .8, clearcoat: .8, clearcoatRoughness: .16, side: THREE.DoubleSide })]));
+    const dark = new THREE.MeshStandardMaterial({ color: '#060607', roughness: .9, envMapIntensity: .2 }), core = new THREE.BoxGeometry(.94, .94, .94);
+    const side = [], byPos = new Map(), FACING = { '0,0,1': [0, 0], '0,0,-1': [0, Math.PI], '1,0,0': [0, Math.PI / 2], '-1,0,0': [0, -Math.PI / 2], '0,1,0': [-Math.PI / 2, 0], '0,-1,0': [Math.PI / 2, 0] };
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
-      const c = new THREE.Group(); c.position.set(x, y, z); c.userData = [x, y, z]; c.add(new THREE.Mesh(core, inner)); group.add(c); cubies.push(c);
-      for (const n in FACING) { const m = new THREE.Mesh(patch, inner); m.rotation.set(...FACING[n], 0); c.add(m); m.visible = false; hidden.push(m); byPos.set([x, y, z] + '|' + n, m); }
+      const c = new THREE.Group(); c.position.set(x, y, z); c.userData = [x, y, z]; c.add(new THREE.Mesh(core, dark)); group.add(c); cubies.push(c); byPos.set([x, y, z] + '', c);
     }
-    Cube.P.forEach((s, i) => (side[i] = byPos.get(s.p + '|' + s.n)).visible = true);
-    const inside = hidden.filter(m => !m.visible); // only a turning layer shows the insides, so skip them otherwise
-    open = on => inside.forEach(m => m.visible = on);
+    Cube.P.forEach((s, i) => {
+      const e = new THREE.Euler(...FACING[s.n + ''], 0), at = new THREE.Vector3(...s.p), dir = (x, y) => Math.round(new THREE.Vector3(x, y, 0).applyEuler(e).dot(at));
+      const m = side[i] = new THREE.Mesh(tile(dir(1, 0), dir(0, 1)), mats['.']); m.rotation.copy(e); byPos.get(s.p + '').add(m);
+    });
     // soft shadow on the table
     const sc = document.createElement('canvas'); sc.width = sc.height = 128; const g2 = sc.getContext('2d'), rg = g2.createRadialGradient(64, 64, 4, 64, 64, 64);
     rg.addColorStop(0, 'rgba(20,22,28,.42)'); rg.addColorStop(.45, 'rgba(20,22,28,.17)'); rg.addColorStop(1, 'rgba(20,22,28,0)'); g2.fillStyle = rg; g2.fillRect(0, 0, 128, 128);
-    const shade = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.7), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false })); shade.position.set(0, -2.32, -2); scene.add(shade);
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(7, 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false })); shade.position.set(0, -2.95, -5); scene.add(shade);
     paint = () => { st.state.forEach((c, i) => side[i].material = mats[c] || mats['.']); render(); };
     render = () => { group.rotation.set(st.pitch, st.yaw + st.sway, 0, 'XYZ'); gl.render(scene, cam); };
     const ro = new ResizeObserver(() => {
@@ -69,15 +79,14 @@ const View = (canvas => {
   const run = (m, ms) => new Promise(done => {
     const [axis, layers, dir] = Cube.MOVES[m[0]], turns = m.endsWith('2') ? 2 : 1, sign = m.endsWith("'") ? -1 : 1;
     const end = () => {
-      if (st.ok) { for (const c of [...pivot.children]) group.add(c); pivot.rotation.set(0, 0, 0); open(false); }
+      if (st.ok) { for (const c of [...pivot.children]) group.add(c); pivot.rotation.set(0, 0, 0); }
       st.state = Cube.apply(st.state, [m]); paint(); done();
     };
     if (!st.ok || calm.matches || ms < 20) return end();
     for (const c of cubies) if (layers.includes(c.userData[axis])) pivot.add(c);
-    open(true);
-    const goal = dir * sign * turns * Math.PI / 2, dur = ms * (turns === 2 ? 1.45 : 1), t0 = performance.now(), key = 'xyz'[axis];
+    const goal = dir * sign * turns * Math.PI / 2, dur = ms * (turns === 2 ? 1.5 : 1), t0 = performance.now(), key = 'xyz'[axis];
     st.busy = { end, raf: 0, late: setTimeout(finish, dur + 400) }; // the timeout covers a hidden tab
-    const tick = t => { const k = Math.max(0, Math.min(1, (t - t0) / dur)); pivot.rotation[key] = goal * (k < .5 ? 2 * k * k : 1 - 2 * (1 - k) ** 2); render(); if (k < 1) st.busy && (st.busy.raf = requestAnimationFrame(tick)); else finish(); };
+    const tick = t => { const k = Math.max(0, Math.min(1, (t - t0) / dur)); pivot.rotation[key] = goal * (k * k * (3 - 2 * k)); render(); if (k < 1) st.busy && (st.busy.raf = requestAnimationFrame(tick)); else finish(); };
     st.busy.raf = requestAnimationFrame(tick);
   });
   return {
@@ -91,9 +100,12 @@ const View = (canvas => {
 const Player = (() => {
   const $ = id => document.getElementById(id);
   const p = { start: View.state, moves: [], at: 0, playing: 0, hidden: false, loop: false };
+  let shown = null;
   const speed = () => 1050 - +$('speed').value;
   const draw = () => {
-    $('tokens').innerHTML = p.hidden ? '<span class="quiet">Algorithm hidden</span>' : p.moves.map((m, i) => `<button type="button" data-i="${i}" class="${i < p.at ? 'past' : i === p.at ? 'now' : ''}" aria-label="Go to move ${i + 1}, ${m}">${m}</button>`).join('');
+    const key = p.hidden + p.moves.join(' ');
+    if (key !== shown) { shown = key; $('tokens').innerHTML = p.hidden ? '<span class="quiet">Algorithm hidden</span>' : p.moves.map((m, i) => `<button type="button" data-i="${i}" aria-label="Go to move ${i + 1}, ${m}">${m}</button>`).join(''); }
+    [...$('tokens').querySelectorAll('[data-i]')].forEach((b, i) => b.className = i < p.at ? 'past' : i === p.at ? 'now' : '');
     $('player').hidden = !p.moves.length;
     $('play').textContent = p.playing ? 'Pause' : p.at >= p.moves.length ? 'Replay' : 'Play';
     $('back').disabled = $('first').disabled = p.at === 0; $('next').disabled = p.at >= p.moves.length;
@@ -114,10 +126,12 @@ const Player = (() => {
     const run = p.playing = Math.random() || 1; draw();
     const rest = ms => new Promise(r => setTimeout(r, ms));
     while (p.playing === run) {
-      while (p.playing === run && p.at < p.moves.length) { const m = p.moves[p.at++]; draw(); await View.move(m, speed() * .75); await rest(speed() * .25); }
+      while (p.playing === run && p.at < p.moves.length) { const m = p.moves[p.at++]; draw(); await View.move(m, speed() * .92); await rest(speed() * .08); }
       if (p.playing !== run || !p.loop) break;
       await rest(1600); if (p.playing !== run) break; // show the result, then start over
-      p.at = 0; View.set(p.start); draw(); await rest(900);
+      const c = $('cube').style; c.opacity = 0; await rest(260); // fade over the jump back
+      if (p.playing === run) { p.at = 0; View.set(p.start); draw(); }
+      c.opacity = ''; await rest(800);
     }
     if (p.playing === run) { stop(); draw(); }
   };

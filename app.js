@@ -25,6 +25,13 @@ var App = (() => {
     if (label) { const b = document.createElement('button'); b.type = 'button'; b.className = 'main'; b.textContent = label; b.onclick = () => { act(); t.hidden = true; }; t.append(b); }
     t.hidden = false; clearTimeout(bye); bye = setTimeout(() => t.hidden = true, label ? 7000 : 3000);
   };
+  /* dark mode: follows the viewer or the system until the button is used */
+  const root = document.documentElement, night = matchMedia('(prefers-color-scheme: dark)');
+  const dark = () => (root.dataset.mode || root.dataset.theme || (night.matches ? 'dark' : 'light')) === 'dark';
+  const sign = () => { const d = dark(); $('mode').setAttribute('aria-label', d ? 'Switch to light mode' : 'Switch to dark mode'); $('mode').title = d ? 'Light mode' : 'Dark mode';
+    $('mode').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d ? '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>' : '<path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/>'}</svg>`; };
+  $('mode').onclick = () => { root.dataset.mode = dark() ? 'light' : 'dark'; Store.put('mode', root.dataset.mode); sign(); };
+  night.addEventListener('change', sign); const themed = new MutationObserver(sign); themed.observe(root, { attributes: true, attributeFilter: ['data-theme'] }); sign();
   return {
     get tab() { return tab; }, toast, start() { Learn.draw(); route(); setTimeout(Solver.warm, 400); },
     title(t, h) { $('title').textContent = t; $('hint').textContent = h; },

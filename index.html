@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <title>Scramble cube trainer</title>
-<meta name="claude:search" content="A twisty puzzle trainer, starting with the 3x3 Rubik's cube and the CFOP method. Pick any F2L, OLL or PLL algorithm and watch a 3D cube play it, try moves such as R, R' and U on a move pad, time solves with random scrambles, averages, +2 and DNF, or scan a real cube with a camera to find its case and get a step-by-step solve. White page with a large 3D stickerless cube beside a panel of case diagrams. Also: speedcubing app, cube timer, cube solver.">
+<meta name="claude:search" content="A twisty puzzle trainer, starting with the 3x3 Rubik's cube and the CFOP method. Pick any F2L, OLL or PLL algorithm and watch a 3D cube play it, try moves such as R, R' and U on a move pad, time solves with random scrambles, averages, +2 and DNF, or scan a real cube with a camera to find its case and get a step-by-step solve. Large glossy 3D stickerless cube beside a panel of case diagrams, in light or dark mode. Also: speedcubing app, cube timer, cube solver.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<script>try { const m = JSON.parse(localStorage.getItem('cfop.mode')); if (m) document.documentElement.dataset.mode = m; } catch { /* no saved choice */ }</script>
 <header>
   <h1>Scramble</h1>
   <nav aria-label="Sections">
     <a href="#learn">Learn</a><a href="#moves">Moves</a><a href="#timer">Timer</a><a href="#scan">Scan</a>
   </nav>
+  <button type="button" id="mode" aria-label="Dark mode"></button>
   <claude-share></claude-share>
 </header>
 <main>
