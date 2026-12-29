@@ -12,21 +12,21 @@ const Learn = (() => {
   const key = c => c.partial ? 'EO ' + c.no : c.id;
   const name = c => c.partial ? { line: 'Line', L: 'L shape', dot: 'Dot' }[c.no] : c.set === 'PLL' ? c.no + ' perm' : c.name || c.id;
   const full = c => c.partial ? name(c) : c.set === 'PLL' ? c.no + ' perm' : c.id + (c.name ? ', ' + c.name : '');
-  const show = (c, auto = true) => {
+  const show = c => {
     cur = c; quiz = false; App.title(full(c), 'Hold yellow on top and green in front.');
-    Player.load({ start: Cases.look(c), moves: Cube.parse(c.alg), auto }); draw();
+    Player.load({ start: Cases.look(c), moves: Cube.parse(c.alg), auto: true, loop: true }); draw();
   };
   const newCross = () => {
     const scr = Cube.scramble(18), s = Cube.apply(Cases.START, scr), white = new Set();
     for (const e of Cube.EDGES) if (e.some(i => s[i] === 'W')) e.forEach(i => white.add(i));
     cross = { scr, sol: Solver.cross(s), start: s.map((c, i) => white.has(i) || i % 9 === 4 ? c : '.') };
     App.title('Practice cross', 'Plan the four white edges before you look at the answer.');
-    Player.load({ start: cross.start, moves: cross.sol, hidden: true });
+    Player.load({ start: cross.start, moves: cross.sol, hidden: true, loop: true });
   };
   const startQuiz = () => {
     const list = ALGS[set], c = list[Math.random() * list.length | 0], u = [[], ['U'], ["U'"], ['U2']][Math.random() * 4 | 0];
     cur = c; quiz = true; App.title('Which case is this?', 'Drag the cube to look around, then reveal.');
-    Player.load({ start: Cube.apply(Cases.look(c), Cube.inverse(u)), moves: [...u, ...Cube.parse(c.alg)], hidden: true }); draw();
+    Player.load({ start: Cube.apply(Cases.look(c), Cube.inverse(u)), moves: [...u, ...Cube.parse(c.alg)], hidden: true, loop: true }); draw();
   };
   const draw = () => {
     $('sets').innerHTML = Object.entries(SETS).map(([k, v]) => `<button type="button" data-set="${k}" aria-pressed="${k === set}">${v[0]}</button>`).join('');
@@ -52,7 +52,7 @@ const Learn = (() => {
     if (d === 'learned') { const l = learned(), k = key(cur); Store.save('learned', { ids: l.includes(k) ? l.filter(x => x !== k) : [...l, k] }); }
   };
   Store.on(p => { if (p === 'learned') draw(); });
-  const enter = () => { if (set === 'CROSS') newCross(); else show(cur || ALGS[set][set === 'EASY' ? 9 : 0], false); };
+  const enter = () => { if (set === 'CROSS') newCross(); else show(cur || ALGS[set][set === 'EASY' ? 9 : 0]); };
   return { enter, draw, open(id) { const s = id.split(' ')[0]; set = s; draw(); show(ALGS[s].find(c => c.id === id)); } };
 })();
 

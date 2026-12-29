@@ -3,6 +3,7 @@ const Scan = (() => {
   const NAME = { W: 'white', Y: 'yellow', R: 'red', O: 'orange', G: 'green', B: 'blue' }, ORDER = Read.ORDER;
   const HOW = ['Hold the cube with yellow on top and green facing the camera.', 'Keep yellow on top. Turn the cube so its right side, orange, faces the camera.', 'Keep yellow on top. Turn it the same way again, to blue.', 'Keep yellow on top. Turn it once more, to red.',
     'Go back to green in front, then tip the top towards the camera so green is at the bottom of the picture.', 'Go back to green in front, then tip the bottom towards the camera so green is at the top of the picture.'];
+  const real = new Set(); let sides = 0;
   let step = 0, faces = {}, shots = {}, mode = '', stream = null, facing = 'environment', timer = 0, img = null, pan = [0, 0], held = [], cube = null, brush = 'Y', plan = null, active = 0, last = null;
   const eye = $('eye'), ctx = eye.getContext('2d', { willReadFrequently: true }), video = document.createElement('video'); video.muted = true; video.playsInline = true;
   $('grid').innerHTML = '<i></i>'.repeat(9);
@@ -42,8 +43,8 @@ const Scan = (() => {
   };
   const snap = () => {
     const s = look(); if (!s) { $('eyehint').textContent = mode === 'cam' ? 'The camera is still starting.' : 'Choose a photo first.'; return; }
-    const f = ORDER[step].face; faces[f] = s.map(x => x.rgb); held = [];
-    const c = document.createElement('canvas'); c.width = c.height = 300; c.getContext('2d').drawImage(eye, 48, 48, 384, 384, 0, 0, 300, 300); c.toBlob(b => { if (b) shots[f] = b; }, 'image/jpeg', .85);
+    const f = ORDER[step].face; delete shots[f]; real.add(f); sides = real.size; faces[f] = s.map(x => x.rgb); held = [];
+    const c = document.createElement('canvas'); c.width = c.height = 300; c.getContext('2d').drawImage(eye, 48, 48, 384, 384, 0, 0, 300, 300); c.toBlob(b => { if (b) shots[f] = b; offer(); }, 'image/jpeg', .85);
     $('finder').classList.add('got'); setTimeout(() => $('finder').classList.remove('got'), 350);
     const left = ORDER.findIndex(o => !faces[o.face]); if (left < 0) return finish(); step = left; img = null; ask();
   };
@@ -52,13 +53,13 @@ const Scan = (() => {
     $('want').textContent = `Side ${step + 1} of 6: ${o.side} centre`; $('how').textContent = HOW[step];
     $('skipd').hidden = o.face !== 'D'; $('pick').hidden = $('zoombox').hidden = mode !== 'photo'; $('flip').hidden = mode !== 'cam';
     $('finder').classList.toggle('adjust', mode === 'photo'); if (mode !== 'cam') $('finder').classList.remove('mirror');
-    if (mode === 'photo' && !img) { ctx.fillStyle = '#17121a'; ctx.fillRect(0, 0, 480, 480); [...$('grid').children].forEach(g => g.style.removeProperty('--c')); $('eyehint').textContent = `Choose a photo of the ${o.side} side, then drag and zoom until the stickers fit the grid.`; }
+    if (mode === 'photo' && !img) { ctx.fillStyle = '#1c1e22'; ctx.fillRect(0, 0, 480, 480); [...$('grid').children].forEach(g => g.style.removeProperty('--c')); $('eyehint').textContent = `Choose a photo of the ${o.side} side, then drag and zoom until the stickers fit the grid.`; }
     $('snap').textContent = mode === 'photo' ? 'Use this side' : 'Capture side'; $('snap').classList.toggle('main', mode === 'cam' || !!img); $('pick').classList.toggle('main', !img);
     $('strip').innerHTML = ORDER.map((o, i) => `<button type="button" data-step="${i}" class="${i === step ? 'now' : ''}" aria-label="${faces[o.face] ? 'Redo' : 'Go to'} the ${o.side} side"><span class="mini">${[...Array(9)].map((_, k) => `<i style="${faces[o.face] ? `--c:rgb(${faces[o.face][k].join()})` : k === 4 ? `--c:${HEX[o.colour]}` : ''}"></i>`).join('')}</span></button>`).join('');
   };
   const stop = () => { clearTimeout(timer); stream?.getTracks().forEach(t => t.stop()); stream = null; if (mode === 'cam') mode = ''; };
   const begin = async m => {
-    $('camerr').textContent = ''; faces = {}; shots = {}; step = 0; img = null;
+    $('camerr').textContent = ''; faces = {}; shots = {}; real.clear(); sides = 0; step = 0; img = null;
     if (m === 'cam' && !await openCam()) return;
     mode = m; only('capture'); ask(); if (m === 'cam') tick();
   };
@@ -82,6 +83,8 @@ const Scan = (() => {
 
   /* --- checking the colours --- */
   const PLACE = { U: '1/2', L: '2/1', F: '2/2', R: '2/3', B: '2/4', D: '3/2' };
+  // sides counts what was photographed: the offer waits until every picture is ready
+  const offer = () => { $('askphotos').hidden = !(canSee && cube && sides > 0 && Object.keys(shots).length === sides && Cube.problem(cube)); };
   const review = (note = '') => {
     only('review'); const bad = Cube.problem(cube);
     $('net').innerHTML = [...Cube.FACES].map((f, k) => `<div class="f" style="grid-area:${PLACE[f]}">${cube.slice(k * 9, k * 9 + 9).map((c, i) => `<button type="button" data-i="${k * 9 + i}" ${i === 4 ? 'disabled' : ''} style="--c:${HEX[c] || HEX['.']}" aria-label="Sticker ${i + 1} of the ${NAME[cube[k * 9 + 4]]} side, ${NAME[c] || 'empty'}"></button>`).join('')}</div>`).join('');
@@ -89,7 +92,7 @@ const Scan = (() => {
     $('palette').innerHTML = [...'YWROGB'].map(c => `<button type="button" data-c="${c}" aria-pressed="${c === brush}" aria-label="${NAME[c]}, ${n(c)} of 9"><i style="--c:${HEX[c]}"></i>${n(c)}/9</button>`).join('');
     $('verdict').textContent = bad ? `${bad} Pick a colour below, then press the stickers that are wrong.` : note || 'These colours make a real cube. If they match yours, continue.';
     $('accept').disabled = !!bad;
-    $('askphotos').hidden = !(bad && canSee && Object.keys(shots).length >= 5);
+    offer();
     App.title('Your cube', 'Yellow on top, green in front. Drag to compare.'); Player.load({ start: cube.map(c => c || '.'), moves: [] });
   };
   $('net').onclick = e => { const i = e.target.dataset.i; if (i === undefined) return; cube = cube.slice(); cube[i] = brush; review(); $('net').querySelector(`[data-i="${i}"]`).focus({ preventScroll: true }); };
@@ -116,7 +119,7 @@ const Scan = (() => {
   const pickStep = i => {
     active = i; const x = plan.steps[i]; [...$('steps').querySelectorAll('button')].forEach((b, k) => k === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
     App.title(x.title, i ? x.note : `Hold it with ${NAME[plan.hold.state[31]]} at the bottom and ${NAME[plan.hold.state[22]]} in front.`);
-    Player.load({ start: x.from, moves: x.moves, auto: false }); $('answer').textContent = '';
+    Player.load({ start: x.from, moves: x.moves, auto: true, loop: true }); $('answer').textContent = '';
   };
   $('steps').onclick = e => { const b = e.target.closest('[data-step]'); if (b) pickStep(+b.dataset.step); };
 
@@ -157,10 +160,10 @@ Question: ${q}`, { signal: ac.signal, cache: false, onText: ({ text }) => { if (
   if (matchMedia('(pointer:coarse)').matches) { $('phone').hidden = true; $('sync').hidden = false; }
   if (!LINK) $('phone').hidden = true; // no address set in link.js
   $('cam').onclick = () => begin('cam'); $('photo').onclick = () => begin('photo');
-  $('paint').onclick = () => { shots = {}; cube = Cases.START.map((c, i) => i % 9 === 4 ? c : ''); review(); };
+  $('paint').onclick = () => { shots = {}; real.clear(); sides = 0; cube = Cases.START.map((c, i) => i % 9 === 4 ? c : ''); review(); };
   $('snap').onclick = snap; $('pick').onclick = () => $('file').click(); $('quit').onclick = $('again').onclick = $('rescan').onclick = () => { stop(); mode = ''; only('scanstart'); begins(); };
   $('flip').onclick = async () => { facing = facing === 'user' ? 'environment' : 'user'; clearTimeout(timer); if (await openCam()) tick(); };
-  $('skipd').onclick = () => { const w = [225, 225, 225]; faces.D = Array(9).fill(w); const left = ORDER.findIndex(o => !faces[o.face]); if (left < 0) finish(); else { step = left; ask(); } };
+  $('skipd').onclick = () => { const w = [225, 225, 225]; faces.D = Array(9).fill(w); real.delete('D'); delete shots.D; sides = real.size; const left = ORDER.findIndex(o => !faces[o.face]); if (left < 0) finish(); else { step = left; ask(); } };
   $('strip').onclick = e => { const b = e.target.closest('[data-step]'); if (b) { step = +b.dataset.step; held = []; img = null; ask(); } };
   $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { img = await createImageBitmap(f); pan = [0, 0]; $('zoom').value = 1; ask(); look(); $('eyehint').textContent = 'Drag and zoom until each sticker fills its square.'; } catch { $('eyehint').textContent = 'That file could not be opened as a picture. Choose a JPEG or PNG.'; } };
   $('zoom').oninput = () => look();

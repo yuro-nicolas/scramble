@@ -4,7 +4,8 @@ var App = (() => {
   let tab = '', bye;
   const route = () => {
     const next = TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'learn'; if (next === tab) return;
-    if (tab) TABS[tab]().leave?.(); tab = next; document.body.classList.remove('shrink');
+    if (tab) TABS[tab]().leave?.(); tab = next; document.body.classList.remove('shrink'); document.body.classList.toggle('timing', tab === 'timer'); // the cube keeps still so nothing competes with the clock
+   
     for (const t in TABS) $(t).hidden = t !== tab;
     document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
     $('panel').scrollTop = 0; TABS[tab]().enter();
