@@ -2,7 +2,8 @@
 const HEX = { W: '#f6f7f8', Y: '#ffd000', R: '#e00016', O: '#ff6200', G: '#00ad4a', B: '#0050e6', '.': '#8b9099' };
 
 const View = (canvas => {
-  const st = { ok: false, state: Cube.SOLVED.map(() => '.'), queue: [], busy: null, yaw: -.62, pitch: .52, pose: [-.62, .52] };
+  const st = { ok: false, state: Cube.SOLVED.map(() => '.'), queue: [], busy: null, yaw: -.3, pitch: .52, pose: [-.3, .52] };
+  let drag = null, held = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let render = () => {}, paint = () => {}, pace = () => {}, group, pivot, cubies = [];
   try {
@@ -60,9 +61,16 @@ const View = (canvas => {
     const rich = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.rgb = clamp(mix(vec3(dot(gl_FragColor.rgb, vec3(.2126, .7152, .0722))), gl_FragColor.rgb, 1.22), 0., 1.);'); };
     const mats = Object.fromEntries(Object.entries(VIVID).map(([k, color]) => { const m = new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: .5, specularIntensity: .45, envMapIntensity: .55, bumpMap: grain, bumpScale: .25, clearcoat: .06, clearcoatRoughness: .4, side: THREE.DoubleSide }); if (!'W.'.includes(k)) m.onBeforeCompile = rich; return [k, m]; }));
     const dark = new THREE.MeshStandardMaterial({ color: '#060607', roughness: .9, envMapIntensity: .2 }), core = new THREE.BoxGeometry(.88, .88, .88);
+    // the core plus a dark plug across each seam to the next piece, so no light shows through when you look straight along a gap
+    const coreAt = (...p) => {
+      const parts = [core]; p.forEach((v, i) => { if (v < 1) { const d = [.84, .84, .84], o = [0, 0, 0]; d[i] = .16; o[i] = .47; parts.push(new THREE.BoxGeometry(...d).translate(...o)); } });
+      const g = new THREE.BufferGeometry(), flat = parts.map(x => x.toNonIndexed());
+      for (const [k, n] of [['position', 3], ['normal', 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(flat.flatMap(x => [...x.attributes[k].array]), n));
+      return g;
+    };
     const side = [], byPos = new Map(), FACING = { '0,0,1': [0, 0], '0,0,-1': [0, Math.PI], '1,0,0': [0, Math.PI / 2], '-1,0,0': [0, -Math.PI / 2], '0,1,0': [-Math.PI / 2, 0], '0,-1,0': [Math.PI / 2, 0] };
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
-      const c = new THREE.Group(); c.position.set(x, y, z); c.userData = [x, y, z]; c.add(new THREE.Mesh(core, dark)); group.add(c); cubies.push(c); byPos.set([x, y, z] + '', c);
+      const c = new THREE.Group(); c.position.set(x, y, z); c.userData = [x, y, z]; c.add(new THREE.Mesh(coreAt(x, y, z), dark)); group.add(c); cubies.push(c); byPos.set([x, y, z] + '', c);
     }
     Cube.P.forEach((s, i) => {
       const e = new THREE.Euler(...FACING[s.n + ''], 0), at = new THREE.Vector3(...s.p), dir = (x, y) => Math.round(new THREE.Vector3(x, y, 0).applyEuler(e).dot(at));
@@ -78,7 +86,7 @@ const View = (canvas => {
     g2.putImageData(px, 0, 0);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = -1.56; stand.add(shadow);
     const lc = document.createElement('canvas'); lc.width = lc.height = 128; const g3 = lc.getContext('2d'), pool = g3.createRadialGradient(64, 64, 6, 64, 64, 64);
-    pool.addColorStop(0, 'rgba(255,255,255,.2)'); pool.addColorStop(.6, 'rgba(255,255,255,.07)'); pool.addColorStop(1, 'rgba(255,255,255,0)'); g3.fillStyle = pool; g3.fillRect(0, 0, 128, 128);
+    pool.addColorStop(0, 'rgba(255,255,255,.2)'); pool.addColorStop(.35, 'rgba(255,255,255,.1)'); pool.addColorStop(.6, 'rgba(255,255,255,.02)'); pool.addColorStop(.72, 'rgba(255,255,255,0)'); g3.fillStyle = pool; g3.fillRect(0, 0, 128, 128);
     const lit = new THREE.Mesh(shadow.geometry, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(lc), transparent: true })); lit.rotation.x = -Math.PI / 2; lit.position.y = -1.57; lit.renderOrder = -1; stand.add(lit); // lamplight on a dark table; invisible on white
     let slow = 0, lean = false;
     pace = dt => { // a computer that can't keep up gets a plainer picture instead of jerky turns
@@ -92,27 +100,27 @@ const View = (canvas => {
     const ro = new ResizeObserver(() => {
       const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
       gl.setSize(w, h, false); cam.aspect = w / h;
-      cam.position.set(0, -.12, 13.4 * Math.max(1, 1.08 / cam.aspect)); cam.updateProjectionMatrix(); render();
+      cam.position.set(0, -.12, 12.2 * Math.max(1, 1 / cam.aspect)); cam.updateProjectionMatrix(); render();
     });
     ro.observe(canvas);
-    // the camera is locked: dragging only peeks round the cube, and letting go brings the view back
-    let drag = null, back = 0;
-    canvas.addEventListener('pointerdown', e => { cancelAnimationFrame(back); drag = [e.clientX, e.clientY, st.yaw, st.pitch]; canvas.setPointerCapture(e.pointerId); });
+    // drag to look from anywhere whenever the cube is still; the view keeps the angle it is left at, and holds it while an algorithm plays
+    canvas.addEventListener('pointerdown', e => { if (held) return; drag = [e.clientX, e.clientY, st.yaw, st.pitch]; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', e => { if (!drag) return; st.yaw = drag[2] + (e.clientX - drag[0]) / 110; st.pitch = Math.max(-1.45, Math.min(1.45, drag[3] + (e.clientY - drag[1]) / 110)); render(); });
-    const home = () => {
-      if (!drag) return; drag = null; const from = [st.yaw, st.pitch], t0 = performance.now(), to = st.pose;
-      const glide = t => { if (st.pose !== to) return; const k = calm.matches ? 1 : Math.max(0, Math.min(1, (t - t0) / 320)), e = 1 - (1 - k) ** 3; st.yaw = from[0] + (to[0] - from[0]) * e; st.pitch = from[1] + (to[1] - from[1]) * e; render(); if (k < 1) back = requestAnimationFrame(glide); };
-      back = requestAnimationFrame(glide);
-    };
-    for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, home);
+    for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => drag = null);
+    canvas.addEventListener('dblclick', () => { if (!held) [st.yaw, st.pitch] = st.pose; render(); });
     st.ok = true;
   } catch (e) { canvas.hidden = true; document.getElementById('no3d').hidden = false; }
-  /* The best place to watch an algorithm from, picked once so the camera never moves while it plays:
-     from the side whose layers turn most, and higher up when the top is what changes. */
+  /* Where to watch from, picked once per algorithm. Always facing the front, never corner-on:
+     OLL from high up, as the whole question is the top; PLL a little lower, as the side colours matter too;
+     F2L turned towards the slot being filled; the cross from low down. The view leans to whichever side
+     turns more, and squares up when the middle slice does the work. */
+  const POSE = { OLL: [.16, 1.02], PLL: [.24, .8], F2L: [.42, .5], Cross: [.26, .36], '': [.3, .52] };
   const aim = (moves = [], kind = '') => {
-    const n = l => moves.filter(m => l.includes(m[0])).length, left = n('Ll') > n('Rr');
-    st.pose = [left ? .62 : -.62, kind === 'top' ? .62 : kind === 'side' ? .42 : .52]; [st.yaw, st.pitch] = st.pose; render();
+    const n = l => moves.filter(m => l.includes(m[0])).length, [yaw, pitch] = POSE[kind] || POSE[''];
+    st.pose = [(n('Ll') > n('Rr') ? 1 : -1) * (n('M') > n('RrLl') ? .14 : yaw), pitch]; [st.yaw, st.pitch] = st.pose; render();
   };
+
+  const hold = on => { held = on; if (on) drag = null; canvas.style.cursor = on ? 'default' : ''; };
 
   const finish = () => { if (!st.busy) return; const b = st.busy; st.busy = null; cancelAnimationFrame(b.raf); clearTimeout(b.late); b.end(); };
   const run = (m, ms) => new Promise(done => {
@@ -132,7 +140,7 @@ const View = (canvas => {
   return {
     set(s) { finish(); st.state = s.slice(); paint(); },
     move(m, ms = 300) { finish(); return run(m, ms); },
-    get state() { return st.state; }, aim, finish
+    get state() { return st.state; }, aim, finish, hold, get dragging() { return !!drag; }
   };
 })(document.getElementById('cube'));
 
@@ -143,6 +151,7 @@ const Player = (() => {
   let shown = null;
   const speed = () => 1050 - +$('speed').value;
   const draw = () => {
+    View.hold(!!p.playing);
     const key = p.hidden + p.moves.join(' ');
     if (key !== shown) { shown = key; $('tokens').innerHTML = p.hidden ? '<span class="quiet">Algorithm hidden</span>' : p.moves.map((m, i) => `<button type="button" data-i="${i}" aria-label="Go to move ${i + 1}, ${m}">${m}</button>`).join(''); }
     [...$('tokens').querySelectorAll('[data-i]')].forEach((b, i) => b.className = i < p.at ? 'past' : i === p.at ? 'now' : '');
@@ -179,11 +188,11 @@ const Player = (() => {
   };
   const load = ({ start, moves, at = 0, auto = false, loop = false, hidden = false, kind = null }) => {
     stop(); Object.assign(p, { start, moves, at, hidden, loop });
-    if (kind !== null) View.aim(moves, kind); else View.aim();
+    if (kind !== null) View.aim(moves, kind);
     View.set(Cube.apply(start, moves.slice(0, at)));
     if (auto && !loop) play(); // moves the person typed or asked for
     else if (auto && !matchMedia('(prefers-reduced-motion: reduce)').matches) { // hold still on the case first, so it can be read
-      p.wait = 3; clock = setInterval(() => { if (--p.wait > 0) draw(); else play(); }, 1000);
+      p.wait = 3; clock = setInterval(() => { if (View.dragging) return; if (--p.wait > 0) draw(); else play(); }, 1000);
     }
     draw();
   };

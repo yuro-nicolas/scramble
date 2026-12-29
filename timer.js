@@ -33,7 +33,7 @@ const Timer = (() => {
     const last = list.at(-1); $('lastfix').hidden = !last;
     if (last) $('lastfix').innerHTML = [['No penalty', 0], ['+2', 2], ['DNF', -1]].map(([n, p]) => `<button type="button" data-p="${p}" aria-pressed="${last.p === p}">${n}</button>`).join('') + '<button type="button" data-del>Delete</button>';
   };
-  const showScramble = () => { App.title('Scrambled', 'Scramble with white on top and green in front.'); Player.load({ start: Cases.WSTART, moves: scr, at: scr.length }); };
+  const showScramble = () => { App.title('Scrambled', 'Scramble with white on top and green in front.'); Player.load({ start: Cases.WSTART, moves: scr, at: scr.length, kind: '' }); };
   const setScramble = s => { scr = s; Store.put('scramble', s); $('scramble').textContent = s.join(' '); if (App.tab === 'timer') showScramble(); };
   const add = (t, p) => {
     const mine = chunks().filter(([k, c]) => c.session === session && k.startsWith(PRE + session + '.' + Store.device)), open = mine.find(([, c]) => c.solves.length < 100);

@@ -14,14 +14,14 @@ const Learn = (() => {
   const full = c => c.partial ? name(c) : c.set === 'PLL' ? c.no + ' perm' : c.id + (c.name ? ', ' + c.name : '');
   const show = c => {
     cur = c; App.title(full(c), 'Hold yellow on top and green in front.');
-    Player.load({ start: Cases.look(c), moves: Cube.parse(c.alg), auto: true, loop: true, kind: c.set === 'F2L' ? 'side' : 'top' }); draw();
+    Player.load({ start: Cases.look(c), moves: Cube.parse(c.alg), auto: true, loop: true, kind: c.partial ? 'OLL' : c.set }); draw();
   };
   const newCross = () => {
     const scr = Cube.scramble(18), s = Cube.apply(Cases.START, scr), white = new Set();
     for (const e of Cube.EDGES) if (e.some(i => s[i] === 'W')) e.forEach(i => white.add(i));
     cross = { scr, sol: Solver.cross(s), start: s.map((c, i) => white.has(i) || i % 9 === 4 ? c : '.') };
     App.title('Practice cross', 'Plan the four white edges before you look at the answer.');
-    Player.load({ start: cross.start, moves: cross.sol, hidden: true, loop: true, kind: 'side' });
+    Player.load({ start: cross.start, moves: cross.sol, hidden: true, loop: true, kind: 'Cross' });
   };
   const draw = () => {
     $('sets').innerHTML = Object.entries(SETS).map(([k, v]) => `<button type="button" data-set="${k}" aria-pressed="${k === set}">${v[0]}</button>`).join('');
@@ -60,7 +60,7 @@ const Moves = (() => {
   $('pad').innerHTML = [['Sides', 'RLUDFB'], ['Two layers at once', 'rludfb'], ['Slices', 'MES'], ['Whole cube', 'xyz']].map(([t, l]) => `<div><h3>${t}</h3><div class="keysrow">${[...l].map(c => `<div class="trio">${[c, c + "'", c + '2'].map(m => `<button type="button" data-m="${m}">${m}</button>`).join('')}</div>`).join('')}</div></div>`).join('');
   const sync = () => Player.load({ start, moves: done, at: done.length });
   const go = m => { View.finish(); done = [...done.slice(0, Player.p.at), m]; Player.load({ start, moves: done, at: done.length - 1 }); Player.step(1); $('said').textContent = say(m); };
-  const enter = () => { App.title('Move pad', 'Yellow on top, green in front.'); sync(); if (!done.length) $('said').textContent = say('R'); };
+  const enter = () => { View.aim(); App.title('Move pad', 'Yellow on top, green in front.'); sync(); if (!done.length) $('said').textContent = say('R'); };
   $('pad').onclick = e => { const m = e.target.dataset.m; if (m) go(m); };
   $('undo').onclick = () => { if (!done.length) return; const m = done.at(-1); done = done.slice(0, -1); sync(); View.set(Cube.apply(View.state, [m])); View.move(Cube.inv1(m), 250); $('said').textContent = 'Undid ' + m + '.'; };
   $('solved').onclick = () => { done = []; start = Cases.START; sync(); $('said').textContent = 'The cube is solved again.'; };

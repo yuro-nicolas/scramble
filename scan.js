@@ -119,7 +119,7 @@ const Scan = (() => {
   const pickStep = i => {
     active = i; const x = plan.steps[i]; [...$('steps').querySelectorAll('button')].forEach((b, k) => k === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
     App.title(x.title, i ? x.note : `Hold it with ${NAME[plan.hold.state[31]]} at the bottom and ${NAME[plan.hold.state[22]]} in front.`);
-    Player.load({ start: x.from, moves: x.moves, auto: true, loop: true, kind: 'OLL PLL'.includes(x.stage) ? 'top' : 'side' }); $('answer').textContent = '';
+    Player.load({ start: x.from, moves: x.moves, auto: true, loop: true, kind: x.stage }); $('answer').textContent = '';
   };
   $('steps').onclick = e => { const b = e.target.closest('[data-step]'); if (b) pickStep(+b.dataset.step); };
 
@@ -156,7 +156,7 @@ Question: ${q}`, { signal: ac.signal, cache: false, onText: ({ text }) => { if (
   $('copylink').onclick = () => App.copy(LINK, 'Link copied.');
   Store.linked.then(ok => { if (!ok) $('phonetext').textContent = 'Open this link on your phone to scan there. To have the cube appear here too, sign in to the same Claude account on both devices.'; });
 
-  const begins = () => { App.title('Your cube', 'Scan it, or use photos.'); Player.load({ start: Cases.START, moves: [] }); };
+  const begins = () => { App.title('Your cube', 'Scan it, or use photos.'); Player.load({ start: Cases.START, moves: [], kind: '' }); };
   if (matchMedia('(pointer:coarse)').matches) { $('phone').hidden = true; $('sync').hidden = false; }
   if (!LINK) $('phone').hidden = true; // no address set in link.js
   $('cam').onclick = () => begin('cam'); $('photo').onclick = () => begin('photo');
